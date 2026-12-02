@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Menara — one-button tower stacker</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #0f0f1a; height: 100%; overflow: hidden; }
+  #game { display: block; margin: 0 auto; background: #141428; touch-action: none; }
+  #hud {
+    position: fixed; top: 12px; left: 0; right: 0; text-align: center;
+    font: 700 28px/1.2 system-ui, sans-serif; color: #fff; pointer-events: none;
+    text-shadow: 0 2px 8px rgba(0,0,0,.6);
+  }
+  #hud small { display: block; font-size: 14px; font-weight: 500; opacity: .75; }
+</style>
+</head>
+<body>
+<div id="hud"><span id="score">0</span><small>tap / click / space to drop the block</small></div>
+<canvas id="game" width="480" height="800"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const W = canvas.width, H = canvas.height;
+  const BLOCK_H = 34;
+  const PALETTE = ['#ff5c8a', '#ffb020', '#3ddc97', '#4cc9f0', '#b5179e', '#f72585', '#80ed99', '#ff9e00'];
+
+  let tower = [];       // settled blocks: {x, w, y, color}
+  let moving = null;    // sliding block: {x, w, dir, speed, y}
+  let score = 0, best = 0, over = false, started = false;
+  let cameraY = 0;      // world offset so the tower stays on screen
+
+  function baseBlock() {
+    return { x: 90, w: 300, y: H - BLOCK_H - 8, color: PALETTE[0] };
+  }
+
+  function reset() {
+    tower = [baseBlock()];
+    score = 0; over = false; started = false; cameraY = 0;
+    scoreEl.textContent = '0';
+    spawnMoving();
+  }
+
+  function spawnMoving() {
+    const top = tower[tower.length - 1];
+    const speed = Math.min(2.2 + score * 0.22, 7.5);
+    moving = {
+      x: -top.w, w: top.w, dir: 1, speed,
+      y: top.y - BLOCK_H, color: PALETTE[(score + 1) % PALETTE.length]
+    };
+  }
+
+  function drop() {
+    if (over) { reset(); return; }
+    if (!started) started = true;
+    const top = tower[tower.length - 1];
+    const m = moving;
+    const overlapL = Math.max(m.x, top.x);
+    const overlapR = Math.min(m.x + m.w, top.x + top.w);
+    if (overlapR <= overlapL) {           // missed entirely
+      over = true;
+      best = Math.max(best, score);
+      return;
+    }
+    const perfect = Math.abs(m.x - top.x) <= 6;
+    const placed = perfect
+      ? { x: top.x, w: top.w, y: m.y, color: m.color }
+      : { x: overlapL, w: overlapR - overlapL, y: m.y, color: m.color };
+    tower.push(placed);
+    score += 1;
+    scoreEl.textContent = String(score);
+    if (placed.y - cameraY < 220) cameraY = placed.y - 220;
+    spawnMoving();
+  }
+
+  function step() {
+    if (!over && moving) {
+      moving.x += moving.dir * moving.speed;
+      if (moving.x + moving.w >= W) { moving.x = W - moving.w; moving.dir = -1; }
+      if (moving.x <= 0) { moving.x = 0; moving.dir = 1; }
+    }
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    // faint skyline grid
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    for (let gx = 0; gx < W; gx += 48) ctx.fillRect(gx, 0, 1, H);
+    for (const b of tower) {
+      ctx.fillStyle = b.color;
+      roundRect(b.x, b.y - cameraY, b.w, BLOCK_H, 6);
+    }
+    if (moving && !over) {
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = moving.color;
+      roundRect(moving.x, moving.y - cameraY, moving.w, BLOCK_H, 6);
+      ctx.globalAlpha = 1;
+    }
+    if (over) {
+      ctx.fillStyle = 'rgba(10,10,20,0.72)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#fff';
+      ctx.font = '700 44px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('GAME OVER', W / 2, H / 2 - 30);
+      ctx.font = '500 24px system-ui, sans-serif';
+      ctx.fillText('score ' + score + '  ·  best ' + best, W / 2, H / 2 + 16);
+      ctx.font = '500 18px system-ui, sans-serif';
+      ctx.fillStyle = '#ffb020';
+      ctx.fillText('tap to play again', W / 2, H / 2 + 56);
+    } else if (!started) {
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.font = '500 20px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('drop the block on the tower', W / 2, 96);
+    }
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function loop() { step(); draw(); requestAnimationFrame(loop); }
+
+  canvas.addEventListener('pointerdown', drop);
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); drop(); }
+  });
+
+  reset();
+  loop();
+})();
+</script>
+</body>
+</html>
